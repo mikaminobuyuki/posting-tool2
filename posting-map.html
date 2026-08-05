@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>癒庵すみよし専用 地域営業マップ</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+    :root {
+      --bg: #f5f7f2;
+      --card: #ffffff;
+      --text: #203027;
+      --muted: #50635a;
+      --line: #d8e3da;
+      --primary: #3f8f68;
+      --primary-dark: #347758;
+      --blue: #2b74c8;
+      --gold: #b18705;
+      --danger: #c93d3d;
+      --radius: 14px;
+      --shadow: 0 3px 10px rgba(29, 55, 41, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+    }
+
+    .map-shell {
+      position: relative;
+      width: 100%;
+      height: min(52vh, 520px);
+      min-height: 260px;
+      border-bottom: 1px solid var(--line);
+      background: #e9f0eb;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .live-badge {
+      position: absolute;
+      top: calc(10px + env(safe-area-inset-top));
+      left: 10px;
+      z-index: 900;
+      background: rgba(32, 48, 39, 0.85);
+      color: #fff;
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      display: none;
+    }
+
+    .live-badge.on {
+      display: block;
+    }
+
+    .leaflet-div-icon {
+      background: transparent;
+      border: none;
+    }
+
+    .pin-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 3px solid #fff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    }
+
+    .pin-green { background: #2d9f5e; }
+    .pin-red { background: #d64545; }
+    .pin-gold { background: #c19300; }
+    .pin-blue { background: #2f7ad9; }
+
+    .wrap {
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 1.35rem;
+      line-height: 1.4;
+      text-align: center;
+    }
+
+    .sub {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin: 0 0 14px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .stat {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      background: #fafdfa;
+      min-height: 70px;
+    }
+
+    .stat .k {
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .stat .v {
+      margin-top: 4px;
+      font-size: 1.4rem;
+      font-weight: 700;
+    }
+
+    .btn {
+      width: 100%;
+      min-height: 56px;
+      border: none;
+      border-radius: 12px;
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: #fff;
+      cursor: pointer;
+      margin-bottom: 10px;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .btn:active { transform: scale(0.98); }
+    .btn:last-child { margin-bottom: 0; }
+
+    .btn-loc { background: var(--blue); }
+    .btn-track { background: #5d6d7e; }
+    .btn-track.on { background: #2563eb; }
+    .btn-done { background: var(--primary); }
+    .btn-phone { background: #9a7a0d; }
+    .btn-log { background: #6b4ecf; }
+    .btn-analysis { background: #0f766e; }
+
+    .status {
+      color: var(--muted);
+      font-size: 0.92rem;
+      min-height: 1.2em;
+      margin-top: 8px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+
+    input[type="text"],
+    textarea,
+    input[type="file"] {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 1rem;
+      margin-bottom: 10px;
+      font-family: inherit;
+      background: #fff;
+      color: var(--text);
+    }
+
+    textarea {
+      min-height: 96px;
+      resize: vertical;
+    }
+
+    .row2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .small {
+      min-height: 48px;
+      font-size: 0.95rem;
+      margin-bottom: 0;
+    }
+
+    .hint {
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin: 4px 0 0;
+      line-height: 1.5;
+    }
+
+    .overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 2100;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 14px;
+    }
+
+    .overlay.open {
+      display: flex;
+    }
+
+    .sheet {
+      width: 100%;
+      max-width: 560px;
+      max-height: 78vh;
+      overflow: auto;
+      border-radius: var(--radius) var(--radius) 0 0;
+      background: #fff;
+      border: 1px solid var(--line);
+      padding: 14px;
+    }
+
+    .sheet h2 {
+      margin: 0 0 10px;
+      font-size: 1.1rem;
+    }
+
+    .log-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .log-list li {
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+      line-height: 1.5;
+      font-size: 0.93rem;
+    }
+
+    .chip {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 0.78rem;
+      margin-right: 6px;
+      color: #fff;
+    }
+
+    .chip.green { background: #2d9f5e; }
+    .chip.red { background: #d64545; }
+    .chip.gold { background: #c19300; }
+
+    .toast {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      max-width: 540px;
+      margin: 0 auto;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #203027;
+      color: #fff;
+      font-size: 0.92rem;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+      opacity: 0;
+      transform: translateY(6px);
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 2200;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="map-shell">
+    <div id="map" aria-label="営業地図"></div>
+    <div class="live-badge" id="liveBadge">現在地追尾中</div>
+  </div>
+
+  <div class="wrap">
+    <h1>癒庵すみよし専用 地域営業マップ</h1>
+    <p class="sub">長押しまたは右クリックでポスティング禁止マーカー登録</p>
+
+    <div class="card">
+      <div class="stat-grid">
+        <div class="stat">
+          <div class="k">今日の配布件数</div>
+          <div class="v" id="todayCount">0</div>
+        </div>
+        <div class="stat">
+          <div class="k">今月の配布件数</div>
+          <div class="v" id="monthCount">0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <button type="button" class="btn btn-loc" id="btnLoc">現在地を確認</button>
+      <button type="button" class="btn btn-track" id="btnTrack">現在地追尾を開始</button>
+      <button type="button" class="btn btn-done" id="btnDone">配布済みにする（緑）</button>
+      <button type="button" class="btn btn-phone" id="btnPhone">電話反応を登録（金）</button>
+      <button type="button" class="btn btn-log" id="btnLog">今日の記録を見る</button>
+      <button type="button" class="btn btn-analysis" id="btnAnalysis">営業分析表示 ON/OFF</button>
+      <p class="status" id="locStatus" aria-live="polite"></p>
+    </div>
+
+    <div class="card">
+      <label for="apartmentName">マンション名</label>
+      <input id="apartmentName" type="text" placeholder="例: 住吉ハイツ" />
+
+      <label for="reactionMemo">反応内容メモ（電話・禁止共通）</label>
+      <input id="reactionMemo" type="text" placeholder="例: 腰痛 / 膝痛 / 高齢女性 / 管理人注意" />
+
+      <label for="memo">営業メモ</label>
+      <textarea id="memo" placeholder="自由メモ（自動保存）"></textarea>
+
+      <label for="photoInput">写真メモ（入口・注意書き等）</label>
+      <input id="photoInput" type="file" accept="image/*" />
+
+      <div class="row2">
+        <button type="button" class="btn small" id="btnRecStart" style="background:#2f7ad9">音声録音 開始</button>
+        <button type="button" class="btn small" id="btnRecStop" style="background:#64748b">音声録音 停止</button>
+      </div>
+      <p class="hint" id="audioStatus">音声メモ未録音</p>
+      <p class="hint">写真・音声は次に登録するマーカーに紐づきます。</p>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-labelledby="sheetTitle">
+      <h2 id="sheetTitle">今日の記録一覧</h2>
+      <ul id="logList" class="log-list"></ul>
+      <button type="button" class="btn small" id="sheetClose" style="background:#64748b;margin-top:12px;">閉じる</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script>
+    (function () {
+      var KEY_MEMO = "posting_memo";
+      var KEY_STATE = "posting_business_map_v1";
+      var KEY_OLD_LOG = "posting_distributed_log";
+      var INIT_LAT = 34.6125;
+      var INIT_LNG = 135.4922;
+
+      var map;
+      var userMarker;
+      var watchId = null;
+      var isAnalysisVisible = true;
+      var longPressTimer = null;
+      var lastPosition = null;
+      var toastTimer;
+
+      var markerLayer = L.layerGroup();
+      var analysisLayer = L.layerGroup();
+      var data = {
+        distributed: [],
+        forbidden: [],
+        phoneCalls: []
+      };
+
+      var memo = document.getElementById("memo");
+      var apartmentName = document.getElementById("apartmentName");
+      var reactionMemo = document.getElementById("reactionMemo");
+      var photoInput = document.getElementById("photoInput");
+      var audioStatus = document.getElementById("audioStatus");
+      var liveBadge = document.getElementById("liveBadge");
+      var btnTrack = document.getElementById("btnTrack");
+      var locStatus = document.getElementById("locStatus");
+      var todayCountEl = document.getElementById("todayCount");
+      var monthCountEl = document.getElementById("monthCount");
+      var overlay = document.getElementById("overlay");
+      var logList = document.getElementById("logList");
+      var toast = document.getElementById("toast");
+
+      var mediaRecorder = null;
+      var audioChunks = [];
+      var pendingAudioDataUrl = "";
+
+      delete L.Icon.Default.prototype._getIconUrl;
+      L.Icon.Default.mergeOptions({
+        iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+        iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+        shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png"
+      });
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove("show");
+        }, 2200);
+      }
+
+      function todayKey() {
+        var d = new Date();
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      }
+
+      function monthKey(isoString) {
+        var d = new Date(isoString);
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(KEY_STATE, JSON.stringify(data));
+        } catch (e) {
+          showToast("保存容量を超えた可能性があります");
+        }
+      }
+
+      function loadState() {
+        var loaded = null;
+        try {
+          loaded = JSON.parse(localStorage.getItem(KEY_STATE) || "null");
+        } catch (e) {
+          loaded = null;
+        }
+        if (loaded && typeof loaded === "object") {
+          data.distributed = Array.isArray(loaded.distributed) ? loaded.distributed : [];
+          data.forbidden = Array.isArray(loaded.forbidden) ? loaded.forbidden : [];
+          data.phoneCalls = Array.isArray(loaded.phoneCalls) ? loaded.phoneCalls : [];
+        }
+
+        if (!data.distributed.length) {
+          try {
+            var oldLog = JSON.parse(localStorage.getItem(KEY_OLD_LOG) || "[]");
+            if (Array.isArray(oldLog)) {
+              oldLog.forEach(function (e) {
+                if (e && typeof e.lat === "number" && typeof e.lng === "number") {
+                  data.distributed.push({
+                    id: "d" + Date.now() + Math.random(),
+                    lat: e.lat,
+                    lng: e.lng,
+                    timestamp: e.time || new Date().toISOString(),
+                    memo: e.memoSnapshot || "",
+                    apartment: "",
+                    photo: "",
+                    audio: ""
+                  });
+                }
+              });
+              saveState();
+            }
+          } catch (e) {}
+        }
+      }
+
+      function loadMemo() {
+        try {
+          memo.value = localStorage.getItem(KEY_MEMO) || "";
+        } catch (e) {}
+      }
+
+      function saveMemo() {
+        try {
+          localStorage.setItem(KEY_MEMO, memo.value);
+        } catch (e) {
+          showToast("メモ保存に失敗しました");
+        }
+      }
+
+      function iconHtml(colorClass) {
+        return L.divIcon({
+          html: '<div class="pin-dot ' + colorClass + '"></div>',
+          className: "",
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
+        });
+      }
+
+      function popupHtml(typeLabel, item, colorClass) {
+        var timeText = new Date(item.timestamp).toLocaleString("ja-JP");
+        var html = '<div style="min-width:190px;line-height:1.5;">';
+        html += '<span class="chip ' + colorClass + '">' + typeLabel + "</span><br>";
+        html += "<b>日時:</b> " + timeText + "<br>";
+        if (item.apartment) html += "<b>マンション:</b> " + escapeHtml(item.apartment) + "<br>";
+        if (item.memo) html += "<b>メモ:</b> " + escapeHtml(item.memo) + "<br>";
+        if (item.reaction) html += "<b>反応:</b> " + escapeHtml(item.reaction) + "<br>";
+        if (item.photo) html += '<div style="margin-top:6px;"><img src="' + item.photo + '" alt="写真メモ" style="width:100%;border-radius:8px;"></div>';
+        if (item.audio) html += '<div style="margin-top:6px;"><audio controls src="' + item.audio + '" style="width:100%;"></audio></div>';
+        html += "</div>";
+        return html;
+      }
+
+      function escapeHtml(s) {
+        return String(s || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function redrawMarkers() {
+        markerLayer.clearLayers();
+
+        data.distributed.forEach(function (item) {
+          var m = L.marker([item.lat, item.lng], { icon: iconHtml("pin-green") });
+          m.bindPopup(popupHtml("配布済み", item, "green"));
+          markerLayer.addLayer(m);
+        });
+
+        data.forbidden.forEach(function (item) {
+          var m = L.marker([item.lat, item.lng], { icon: iconHtml("pin-red") });
+          m.bindPopup(popupHtml("ポスティング禁止", item, "red"));
+          markerLayer.addLayer(m);
+        });
+
+        data.phoneCalls.forEach(function (item) {
+          var m = L.marker([item.lat, item.lng], { icon: iconHtml("pin-gold") });
+          m.bindPopup(popupHtml("電話反応", item, "gold"));
+          markerLayer.addLayer(m);
+        });
+
+        renderAnalysis();
+      }
+
+      function renderAnalysis() {
+        analysisLayer.clearLayers();
+        if (!isAnalysisVisible) return;
+
+        var grid = {};
+        var totalByCell = {};
+
+        data.distributed.forEach(function (d) {
+          var key = toCell(d.lat, d.lng);
+          totalByCell[key] = (totalByCell[key] || 0) + 1;
+        });
+
+        data.phoneCalls.forEach(function (p) {
+          var key = toCell(p.lat, p.lng);
+          grid[key] = (grid[key] || 0) + 1;
+          totalByCell[key] = (totalByCell[key] || 0) + 1;
+        });
+
+        Object.keys(grid).forEach(function (key) {
+          var center = fromCell(key);
+          var phoneCount = grid[key];
+          var baseCount = totalByCell[key] || 1;
+          var rate = phoneCount / baseCount;
+          var color = rate >= 0.4 ? "#dc2626" : rate >= 0.2 ? "#ea580c" : "#facc15";
+          var radius = 75 + phoneCount * 30;
+          var circle = L.circle(center, {
+            radius: radius,
+            color: color,
+            fillColor: color,
+            fillOpacity: 0.18,
+            weight: 1.5
+          });
+          circle.bindTooltip("電話反応 " + phoneCount + "件 / 反応率 " + Math.round(rate * 100) + "%");
+          analysisLayer.addLayer(circle);
+        });
+
+        data.forbidden.forEach(function (f) {
+          var warning = L.circle([f.lat, f.lng], {
+            radius: 42,
+            color: "#dc2626",
+            fillColor: "#ef4444",
+            fillOpacity: 0.09,
+            weight: 1
+          });
+          analysisLayer.addLayer(warning);
+        });
+      }
+
+      function toCell(lat, lng) {
+        var a = Math.round(lat * 200) / 200;
+        var b = Math.round(lng * 200) / 200;
+        return a.toFixed(4) + "," + b.toFixed(4);
+      }
+
+      function fromCell(key) {
+        var parts = key.split(",");
+        return [Number(parts[0]), Number(parts[1])];
+      }
+
+      function updateCounters() {
+        var today = todayKey();
+        var now = new Date();
+        var currentMonth = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+        var todayCount = 0;
+        var monthCount = 0;
+        data.distributed.forEach(function (d) {
+          var dateKey = String(d.timestamp || "").slice(0, 10);
+          if (dateKey === today) todayCount += 1;
+          if (monthKey(d.timestamp) === currentMonth) monthCount += 1;
+        });
+        todayCountEl.textContent = String(todayCount);
+        monthCountEl.textContent = String(monthCount);
+      }
+
+      function setUserPin(lat, lng, moveCenter) {
+        lastPosition = { lat: lat, lng: lng };
+        if (userMarker) {
+          userMarker.setLatLng([lat, lng]);
+        } else {
+          userMarker = L.marker([lat, lng], { icon: iconHtml("pin-blue") }).addTo(map);
+          userMarker.bindPopup("現在地");
+        }
+        if (moveCenter) {
+          map.setView([lat, lng], Math.max(map.getZoom(), 16), { animate: true });
+        }
+      }
+
+      function updateLocationStatus(lat, lng) {
+        locStatus.textContent = "現在地: " + lat.toFixed(6) + ", " + lng.toFixed(6);
+      }
+
+      function getCurrentPosition(callback) {
+        if (!navigator.geolocation) {
+          showToast("この端末では位置情報が使えません");
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          function (pos) {
+            var lat = pos.coords.latitude;
+            var lng = pos.coords.longitude;
+            setUserPin(lat, lng, true);
+            updateLocationStatus(lat, lng);
+            callback(lat, lng);
+          },
+          function () {
+            showToast("位置情報の取得に失敗しました");
+          },
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        );
+      }
+
+      function readPhotoDataUrl() {
+        return new Promise(function (resolve) {
+          var file = photoInput.files && photoInput.files[0];
+          if (!file) {
+            resolve("");
+            return;
+          }
+          var reader = new FileReader();
+          reader.onload = function () {
+            resolve(typeof reader.result === "string" ? reader.result : "");
+          };
+          reader.onerror = function () {
+            resolve("");
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function clearMediaInputs() {
+        photoInput.value = "";
+        pendingAudioDataUrl = "";
+        audioStatus.textContent = "音声メモ未録音";
+      }
+
+      function baseMarkerPayload(lat, lng) {
+        return {
+          id: "m" + Date.now() + Math.random().toString(36).slice(2, 7),
+          lat: lat,
+          lng: lng,
+          timestamp: new Date().toISOString(),
+          apartment: apartmentName.value.trim(),
+          memo: memo.value.trim().slice(0, 500),
+          reaction: reactionMemo.value.trim().slice(0, 200),
+          photo: "",
+          audio: pendingAudioDataUrl || ""
+        };
+      }
+
+      async function addDistributedMarker(lat, lng) {
+        var item = baseMarkerPayload(lat, lng);
+        item.photo = await readPhotoDataUrl();
+        data.distributed.push(item);
+        saveState();
+        redrawMarkers();
+        updateCounters();
+        clearMediaInputs();
+        showToast("配布済みマーカーを保存しました");
+      }
+
+      async function addPhoneMarker(lat, lng) {
+        var item = baseMarkerPayload(lat, lng);
+        item.photo = await readPhotoDataUrl();
+        data.phoneCalls.push(item);
+        saveState();
+        redrawMarkers();
+        clearMediaInputs();
+        showToast("電話問い合わせ地点を保存しました");
+      }
+
+      function promptForbiddenFields() {
+        var name = window.prompt("マンション名を入力", apartmentName.value.trim() || "");
+        if (name === null) return null;
+        var note = window.prompt("メモを入力（例: 管理人注意 / チラシ禁止）", reactionMemo.value.trim() || "");
+        if (note === null) return null;
+        return { apartment: name.trim(), memo: note.trim() };
+      }
+
+      function beginForbiddenAt(latlng) {
+        var fields = promptForbiddenFields();
+        if (!fields) return;
+        addForbiddenMarker(latlng.lat, latlng.lng, fields.apartment, fields.memo);
+      }
+
+      async function addForbiddenMarker(lat, lng, apartmentStr, memoStr) {
+        var item = baseMarkerPayload(lat, lng);
+        item.apartment = (apartmentStr || "").trim();
+        item.memo = (memoStr || "").trim().slice(0, 500);
+        item.reaction = "";
+        item.photo = await readPhotoDataUrl();
+        data.forbidden.push(item);
+        saveState();
+        redrawMarkers();
+        clearMediaInputs();
+        showToast("ポスティング禁止地点を保存しました");
+      }
+
+      function renderTodayLog() {
+        var today = todayKey();
+        var all = []
+          .concat(data.distributed.map(function (x) { return { type: "配布済み", chip: "green", item: x }; }))
+          .concat(data.forbidden.map(function (x) { return { type: "禁止/注意", chip: "red", item: x }; }))
+          .concat(data.phoneCalls.map(function (x) { return { type: "電話反応", chip: "gold", item: x }; }))
+          .filter(function (x) {
+            return String(x.item.timestamp || "").slice(0, 10) === today;
+          })
+          .sort(function (a, b) {
+            return new Date(b.item.timestamp) - new Date(a.item.timestamp);
+          });
+
+        logList.innerHTML = "";
+        if (!all.length) {
+          var li = document.createElement("li");
+          li.textContent = "今日の記録はありません。";
+          logList.appendChild(li);
+          return;
+        }
+
+        all.forEach(function (x) {
+          var li = document.createElement("li");
+          var time = new Date(x.item.timestamp).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          var line = '<span class="chip ' + x.chip + '">' + x.type + "</span>" + time;
+          line += " / (" + x.item.lat.toFixed(5) + "," + x.item.lng.toFixed(5) + ")";
+          if (x.item.apartment) line += "<br>マンション: " + escapeHtml(x.item.apartment);
+          if (x.item.reaction) line += "<br>反応: " + escapeHtml(x.item.reaction);
+          if (x.item.memo) line += "<br>メモ: " + escapeHtml(x.item.memo.slice(0, 80));
+          li.innerHTML = line;
+          logList.appendChild(li);
+        });
+      }
+
+      function openLogSheet() {
+        renderTodayLog();
+        overlay.classList.add("open");
+        overlay.setAttribute("aria-hidden", "false");
+      }
+
+      function closeLogSheet() {
+        overlay.classList.remove("open");
+        overlay.setAttribute("aria-hidden", "true");
+      }
+
+      function setupLongPress() {
+        function start(e) {
+          cancel();
+          longPressTimer = setTimeout(function () {
+            longPressTimer = null;
+            beginForbiddenAt(e.latlng);
+          }, 700);
+        }
+        function cancel() {
+          if (longPressTimer) {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+          }
+        }
+        map.on("mousedown", start);
+        map.on("touchstart", start);
+        map.on("mouseup", cancel);
+        map.on("touchend", cancel);
+        map.on("move", cancel);
+        map.on("contextmenu", function (e) {
+          if (e.originalEvent && e.originalEvent.preventDefault) {
+            e.originalEvent.preventDefault();
+          }
+          cancel();
+          beginForbiddenAt(e.latlng);
+        });
+      }
+
+      async function startAudioRecord() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast("この端末では音声録音に未対応です");
+          return;
+        }
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          showToast("すでに録音中です");
+          return;
+        }
+        try {
+          var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioChunks = [];
+          mediaRecorder = new MediaRecorder(stream);
+          mediaRecorder.ondataavailable = function (e) {
+            if (e.data && e.data.size > 0) audioChunks.push(e.data);
+          };
+          mediaRecorder.onstop = function () {
+            stream.getTracks().forEach(function (t) { t.stop(); });
+            var blob = new Blob(audioChunks, { type: "audio/webm" });
+            var reader = new FileReader();
+            reader.onload = function () {
+              pendingAudioDataUrl = typeof reader.result === "string" ? reader.result : "";
+              audioStatus.textContent = pendingAudioDataUrl ? "音声メモ録音済み（次の登録に紐づきます）" : "音声保存に失敗しました";
+            };
+            reader.readAsDataURL(blob);
+          };
+          mediaRecorder.start();
+          audioStatus.textContent = "録音中...";
+        } catch (e) {
+          showToast("マイク権限が必要です");
+        }
+      }
+
+      function stopAudioRecord() {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+          showToast("録音を停止しました");
+        }
+      }
+
+      function initMap() {
+        map = L.map("map", { zoomControl: true, attributionControl: true });
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }).addTo(map);
+        map.setView([INIT_LAT, INIT_LNG], 14);
+        markerLayer.addTo(map);
+        analysisLayer.addTo(map);
+        setTimeout(function () { map.invalidateSize(); }, 100);
+      }
+
+      function bindEvents() {
+        memo.addEventListener("input", saveMemo);
+
+        document.getElementById("btnLoc").addEventListener("click", function () {
+          getCurrentPosition(function () {});
+        });
+
+        document.getElementById("btnDone").addEventListener("click", function () {
+          if (lastPosition) {
+            addDistributedMarker(lastPosition.lat, lastPosition.lng);
+          } else {
+            getCurrentPosition(function (lat, lng) {
+              addDistributedMarker(lat, lng);
+            });
+          }
+        });
+
+        document.getElementById("btnPhone").addEventListener("click", function () {
+          if (lastPosition) {
+            addPhoneMarker(lastPosition.lat, lastPosition.lng);
+          } else {
+            getCurrentPosition(function (lat, lng) {
+              addPhoneMarker(lat, lng);
+            });
+          }
+        });
+
+        document.getElementById("btnLog").addEventListener("click", openLogSheet);
+        document.getElementById("sheetClose").addEventListener("click", closeLogSheet);
+        overlay.addEventListener("click", function (e) {
+          if (e.target === overlay) closeLogSheet();
+        });
+
+        document.getElementById("btnAnalysis").addEventListener("click", function () {
+          isAnalysisVisible = !isAnalysisVisible;
+          renderAnalysis();
+          showToast(isAnalysisVisible ? "営業分析を表示" : "営業分析を非表示");
+        });
+
+        btnTrack.addEventListener("click", function () {
+          if (!navigator.geolocation) {
+            showToast("位置追尾に対応していません");
+            return;
+          }
+          if (watchId !== null) {
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+            btnTrack.classList.remove("on");
+            btnTrack.textContent = "現在地追尾を開始";
+            liveBadge.classList.remove("on");
+            return;
+          }
+          watchId = navigator.geolocation.watchPosition(
+            function (pos) {
+              var lat = pos.coords.latitude;
+              var lng = pos.coords.longitude;
+              setUserPin(lat, lng, true);
+              updateLocationStatus(lat, lng);
+            },
+            function () {
+              showToast("追尾に失敗しました");
+            },
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+          );
+          btnTrack.classList.add("on");
+          btnTrack.textContent = "現在地追尾を停止";
+          liveBadge.classList.add("on");
+        });
+
+        document.getElementById("btnRecStart").addEventListener("click", startAudioRecord);
+        document.getElementById("btnRecStop").addEventListener("click", stopAudioRecord);
+
+        window.addEventListener("resize", function () {
+          map.invalidateSize();
+        });
+      }
+
+      loadState();
+      loadMemo();
+      initMap();
+      redrawMarkers();
+      updateCounters();
+      setupLongPress();
+      bindEvents();
+    })();
+  </script>
+</body>
+</html>
