@@ -131,6 +131,27 @@
       margin-bottom: 0;
     }
 
+    .cheer-today {
+      margin-top: 12px;
+      padding: 10px 8px 2px;
+      border-top: 1px dashed #d5e6c8;
+    }
+
+    .cheer-today-kicker {
+      margin: 0 0 6px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--primary-dark);
+    }
+
+    .cheer-today-msg {
+      margin: 0;
+      font-size: 1.02rem;
+      line-height: 1.7;
+      font-weight: 700;
+      color: var(--text);
+    }
+
     .op-hint {
       text-align: center;
       color: var(--muted);
@@ -434,6 +455,10 @@
       <p>ポスティングを義務から楽しみに。</p>
       <p>ご縁を育てる。健康を育てる。徳を積む。</p>
       <p>管理するAIから、一緒に歩いて応援してくれるAIへ。</p>
+      <div class="cheer-today">
+        <p class="cheer-today-kicker">今日のポスチャンからひとこと</p>
+        <p class="cheer-today-msg" id="cheerTodayMsg">今日はこれから。まず一歩から、るんるん♪</p>
+      </div>
     </div>
     <p class="op-hint">長押しまたは右クリックでポスティング禁止マーカー登録</p>
 
@@ -562,6 +587,7 @@
       var enCountEl = document.getElementById("enCount");
       var healthCountEl = document.getElementById("healthCount");
       var virtueCountEl = document.getElementById("virtueCount");
+      var cheerTodayMsgEl = document.getElementById("cheerTodayMsg");
       var overlay = document.getElementById("overlay");
       var logList = document.getElementById("logList");
       var toast = document.getElementById("toast");
@@ -870,6 +896,19 @@
         return [Number(parts[0]), Number(parts[1])];
       }
 
+      function cheerMessageForCount(n) {
+        if (n <= 0) return "今日はこれから。まず一歩から、るんるん♪";
+        if (n <= 9) return "ご縁の種まき、始まりました。今日もいい感じ！";
+        if (n <= 29) return "いいですね！ご縁も健康も育っています。";
+        if (n <= 49) return "30ご縁突破！足腰も元気、今日もるんるん♪";
+        if (n <= 99) return "50ご縁！かなり歩きましたね。今日もよく頑張りました！";
+        return "100ご縁達成！すごい！今日は大るんるんです＼(^_^)／";
+      }
+
+      function updateCheerMessage(todayCount) {
+        cheerTodayMsgEl.textContent = cheerMessageForCount(todayCount);
+      }
+
       function countTodayItems(list) {
         var today = todayKey();
         var n = 0;
@@ -896,6 +935,7 @@
         enCountEl.textContent = String(todayCount);
         healthCountEl.textContent = String(todayCount);
         virtueCountEl.textContent = String(todayCount + todayDeeds);
+        updateCheerMessage(todayCount);
       }
 
       function setUserPin(lat, lng, moveCenter) {
