@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>癒庵すみよし専用 地域営業マップ</title>
+  <title>ポスチャン るんるん</title>
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -105,6 +105,38 @@
       color: var(--muted);
       font-size: 0.9rem;
       margin: 0 0 14px;
+    }
+
+    .cheer-card {
+      background: linear-gradient(180deg, #fffdf6 0%, #f3f8ee 100%);
+      border-color: #e4efc8;
+      text-align: center;
+    }
+
+    .cheer-kicker {
+      margin: 0 0 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--primary-dark);
+      letter-spacing: 0.04em;
+    }
+
+    .cheer-card p {
+      margin: 0 0 8px;
+      font-size: 0.98rem;
+      line-height: 1.65;
+    }
+
+    .cheer-card p:last-child {
+      margin-bottom: 0;
+    }
+
+    .op-hint {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+      margin: -2px 0 14px;
+      line-height: 1.5;
     }
 
     .card {
@@ -308,8 +340,16 @@
   </div>
 
   <div class="wrap">
-    <h1>癒庵すみよし専用 地域営業マップ</h1>
-    <p class="sub">長押しまたは右クリックでポスティング禁止マーカー登録</p>
+    <h1>ポスチャン るんるん</h1>
+    <p class="sub">癒庵すみよし専用</p>
+
+    <div class="card cheer-card">
+      <p class="cheer-kicker">ポスチャンからの応援</p>
+      <p>ポスティングを義務から楽しみに。</p>
+      <p>ご縁を育てる。健康を育てる。徳を積む。</p>
+      <p>管理するAIから、一緒に歩いて応援してくれるAIへ。</p>
+    </div>
+    <p class="op-hint">長押しまたは右クリックでポスティング禁止マーカー登録</p>
 
     <div class="card">
       <div class="stat-grid">
