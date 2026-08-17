@@ -307,6 +307,27 @@
     .chip.red { background: #d64545; }
     .chip.gold { background: #c19300; }
 
+    .popup-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .popup-btn {
+      min-height: 40px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #fff;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .popup-btn-edit { background: var(--primary); }
+    .popup-btn-del { background: var(--danger); }
+
     .toast {
       position: fixed;
       left: 12px;
@@ -547,7 +568,7 @@
         });
       }
 
-      function popupHtml(typeLabel, item, colorClass) {
+      function popupHtml(typeLabel, item, colorClass, type) {
         var timeText = new Date(item.timestamp).toLocaleString("ja-JP");
         var html = '<div style="min-width:190px;line-height:1.5;">';
         html += '<span class="chip ' + colorClass + '">' + typeLabel + "</span><br>";
@@ -557,7 +578,10 @@
         if (item.reaction) html += "<b>反応:</b> " + escapeHtml(item.reaction) + "<br>";
         if (item.photo) html += '<div style="margin-top:6px;"><img src="' + item.photo + '" alt="写真メモ" style="width:100%;border-radius:8px;"></div>';
         if (item.audio) html += '<div style="margin-top:6px;"><audio controls src="' + item.audio + '" style="width:100%;"></audio></div>';
-        html += "</div>";
+        html += '<div class="popup-actions">';
+        html += '<button type="button" class="popup-btn popup-btn-edit" data-type="' + type + '" data-id="' + escapeHtml(item.id) + '">修正</button>';
+        html += '<button type="button" class="popup-btn popup-btn-del" data-type="' + type + '" data-id="' + escapeHtml(item.id) + '">削除</button>';
+        html += "</div></div>";
         return html;
       }
 
@@ -568,27 +592,119 @@
           .replace(/>/g, "&gt;");
       }
 
+      function getListByType(type) {
+        if (type === "distributed") return data.distributed;
+        if (type === "forbidden") return data.forbidden;
+        if (type === "phoneCalls") return data.phoneCalls;
+        return null;
+      }
+
+      function findMarker(type, id) {
+        var list = getListByType(type);
+        if (!list) return null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].id === id) return list[i];
+        }
+        return null;
+      }
+
+      function refreshAfterMarkerChange() {
+        saveState();
+        redrawMarkers();
+        updateCounters();
+        renderAnalysis();
+      }
+
+      function bindPopupActions(marker) {
+        var popup = marker.getPopup();
+        var popupEl = popup && popup.getElement();
+        if (!popupEl) return;
+        var editBtn = popupEl.querySelector(".popup-btn-edit");
+        var delBtn = popupEl.querySelector(".popup-btn-del");
+        if (editBtn) {
+          editBtn.onclick = function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            editMarker(editBtn.getAttribute("data-type"), editBtn.getAttribute("data-id"));
+          };
+        }
+        if (delBtn) {
+          delBtn.onclick = function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            deleteMarker(delBtn.getAttribute("data-type"), delBtn.getAttribute("data-id"));
+          };
+        }
+      }
+
+      function addTypedMarker(item, colorClass, typeLabel, type) {
+        var m = L.marker([item.lat, item.lng], { icon: iconHtml(colorClass) });
+        m.bindPopup(popupHtml(typeLabel, item, type === "distributed" ? "green" : type === "forbidden" ? "red" : "gold", type));
+        m.on("popupopen", function () {
+          bindPopupActions(m);
+        });
+        markerLayer.addLayer(m);
+      }
+
+      function deleteMarker(type, id) {
+        if (!window.confirm("このマーカーを削除しますか？")) return;
+        var list = getListByType(type);
+        if (!list) return;
+        var next = list.filter(function (item) {
+          return item.id !== id;
+        });
+        if (next.length === list.length) return;
+        if (type === "distributed") data.distributed = next;
+        else if (type === "forbidden") data.forbidden = next;
+        else data.phoneCalls = next;
+        refreshAfterMarkerChange();
+        showToast("マーカーを削除しました");
+      }
+
+      function editMarker(type, id) {
+        var item = findMarker(type, id);
+        if (!item) return;
+
+        if (type === "distributed") {
+          var apartment = window.prompt("マンション名を修正", item.apartment || "");
+          if (apartment === null) return;
+          var memoText = window.prompt("メモを修正", item.memo || "");
+          if (memoText === null) return;
+          item.apartment = apartment.trim();
+          item.memo = memoText.trim().slice(0, 500);
+        } else if (type === "phoneCalls") {
+          var reaction = window.prompt("反応内容を修正", item.reaction || "");
+          if (reaction === null) return;
+          var memoText = window.prompt("メモを修正", item.memo || "");
+          if (memoText === null) return;
+          item.reaction = reaction.trim().slice(0, 200);
+          item.memo = memoText.trim().slice(0, 500);
+        } else if (type === "forbidden") {
+          var apartment = window.prompt("マンション名を修正", item.apartment || "");
+          if (apartment === null) return;
+          var note = window.prompt("メモを修正（例: 管理人注意 / チラシ禁止）", item.memo || item.reaction || "");
+          if (note === null) return;
+          item.apartment = apartment.trim();
+          item.memo = note.trim().slice(0, 500);
+        } else {
+          return;
+        }
+
+        refreshAfterMarkerChange();
+        showToast("マーカーを修正しました");
+      }
+
       function redrawMarkers() {
         markerLayer.clearLayers();
-
         data.distributed.forEach(function (item) {
-          var m = L.marker([item.lat, item.lng], { icon: iconHtml("pin-green") });
-          m.bindPopup(popupHtml("配布済み", item, "green"));
-          markerLayer.addLayer(m);
+          addTypedMarker(item, "pin-green", "配布済み", "distributed");
         });
-
         data.forbidden.forEach(function (item) {
-          var m = L.marker([item.lat, item.lng], { icon: iconHtml("pin-red") });
-          m.bindPopup(popupHtml("ポスティング禁止", item, "red"));
-          markerLayer.addLayer(m);
+          addTypedMarker(item, "pin-red", "ポスティング禁止", "forbidden");
         });
-
         data.phoneCalls.forEach(function (item) {
-          var m = L.marker([item.lat, item.lng], { icon: iconHtml("pin-gold") });
-          m.bindPopup(popupHtml("電話反応", item, "gold"));
-          markerLayer.addLayer(m);
+          addTypedMarker(item, "pin-gold", "電話反応", "phoneCalls");
         });
-
         renderAnalysis();
       }
 
