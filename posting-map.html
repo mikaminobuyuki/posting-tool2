@@ -196,6 +196,8 @@
     .btn-phone { background: #9a7a0d; }
     .btn-log { background: #6b4ecf; }
     .btn-analysis { background: #0f766e; }
+    .btn-backup { background: #4a7c59; }
+    .btn-restore { background: #3d6b8a; }
 
     .status {
       color: var(--muted);
@@ -396,6 +398,13 @@
     </div>
 
     <div class="card">
+      <button type="button" class="btn btn-backup" id="btnBackup">データをバックアップ</button>
+      <button type="button" class="btn btn-restore" id="btnRestore">データを復元</button>
+      <input id="restoreInput" type="file" accept="application/json,.json" hidden />
+      <p class="hint">配布済み・電話反応・配布禁止・営業メモを、JSONファイルで保存・復元できます。</p>
+    </div>
+
+    <div class="card">
       <label for="apartmentName">マンション名</label>
       <input id="apartmentName" type="text" placeholder="例: 住吉ハイツ" />
 
@@ -481,13 +490,13 @@
         shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png"
       });
 
-      function showToast(msg) {
+      function showToast(msg, ms) {
         toast.textContent = msg;
         toast.classList.add("show");
         clearTimeout(toastTimer);
         toastTimer = setTimeout(function () {
           toast.classList.remove("show");
-        }, 2200);
+        }, ms || 2200);
       }
 
       function todayKey() {
@@ -1018,6 +1027,119 @@
         }
       }
 
+      function backupDateStamp() {
+        var d = new Date();
+        return String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+      }
+
+      function buildBackupPayload() {
+        return {
+          app: "poschan-runrun",
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          memo: memo.value || "",
+          distributed: data.distributed,
+          forbidden: data.forbidden,
+          phoneCalls: data.phoneCalls
+        };
+      }
+
+      function downloadJsonFile(payload, filename) {
+        var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () {
+          URL.revokeObjectURL(url);
+        }, 1000);
+      }
+
+      function exportBackup() {
+        try {
+          var filename = "poschan_backup_" + backupDateStamp() + ".json";
+          downloadJsonFile(buildBackupPayload(), filename);
+          showToast("バックアップファイルを保存しました");
+        } catch (e) {
+          showToast("バックアップに失敗しました", 4000);
+        }
+      }
+
+      function isBackupObject(parsed) {
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed);
+      }
+
+      function isValidBackup(parsed) {
+        if (!isBackupObject(parsed)) return false;
+        return Array.isArray(parsed.distributed) && Array.isArray(parsed.forbidden) && Array.isArray(parsed.phoneCalls);
+      }
+
+      function sanitizeMarkerList(list) {
+        return list.filter(function (item) {
+          return item && typeof item === "object" && typeof item.lat === "number" && typeof item.lng === "number";
+        });
+      }
+
+      function applyBackup(parsed) {
+        data.distributed = sanitizeMarkerList(parsed.distributed);
+        data.forbidden = sanitizeMarkerList(parsed.forbidden);
+        data.phoneCalls = sanitizeMarkerList(parsed.phoneCalls);
+        memo.value = typeof parsed.memo === "string" ? parsed.memo : "";
+        saveMemo();
+        saveState();
+        redrawMarkers();
+        updateCounters();
+        renderAnalysis();
+      }
+
+      function restoreFromFile(file) {
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onerror = function () {
+          showToast("ファイルを読み込めませんでした", 4000);
+        };
+        reader.onload = function () {
+          var text = typeof reader.result === "string" ? reader.result : "";
+          var parsed;
+          try {
+            parsed = JSON.parse(text);
+          } catch (e) {
+            showToast("JSONとして読み込めません。ファイルが壊れている可能性があります", 4500);
+            return;
+          }
+          if (!isValidBackup(parsed)) {
+            showToast("このファイルはポスチャンるんるんのバックアップではありません", 4500);
+            return;
+          }
+          if (!window.confirm("現在のデータを上書きします。よろしいですか？")) return;
+          var snapshot = {
+            distributed: data.distributed,
+            forbidden: data.forbidden,
+            phoneCalls: data.phoneCalls,
+            memo: memo.value
+          };
+          try {
+            applyBackup(parsed);
+            showToast("データを復元しました");
+          } catch (e) {
+            data.distributed = snapshot.distributed;
+            data.forbidden = snapshot.forbidden;
+            data.phoneCalls = snapshot.phoneCalls;
+            memo.value = snapshot.memo;
+            saveMemo();
+            saveState();
+            redrawMarkers();
+            updateCounters();
+            renderAnalysis();
+            showToast("復元に失敗したため、元のデータに戻しました", 4500);
+          }
+        };
+        reader.readAsText(file);
+      }
+
       function initMap() {
         map = L.map("map", { zoomControl: true, attributionControl: true });
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -1101,6 +1223,16 @@
 
         document.getElementById("btnRecStart").addEventListener("click", startAudioRecord);
         document.getElementById("btnRecStop").addEventListener("click", stopAudioRecord);
+
+        document.getElementById("btnBackup").addEventListener("click", exportBackup);
+        document.getElementById("btnRestore").addEventListener("click", function () {
+          document.getElementById("restoreInput").click();
+        });
+        document.getElementById("restoreInput").addEventListener("change", function (e) {
+          var file = e.target.files && e.target.files[0];
+          e.target.value = "";
+          restoreFromFile(file);
+        });
 
         window.addEventListener("resize", function () {
           map.invalidateSize();
