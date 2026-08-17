@@ -173,6 +173,69 @@
       font-weight: 700;
     }
 
+    .meter-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+
+    @media (min-width: 420px) {
+      .meter-grid {
+        grid-template-columns: 1fr 1fr 1fr;
+      }
+    }
+
+    .meter {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px;
+      min-height: 92px;
+      text-align: center;
+    }
+
+    .meter-en {
+      background: linear-gradient(180deg, #fff8e8 0%, #fffdf6 100%);
+      border-color: #f0e0b0;
+    }
+
+    .meter-health {
+      background: linear-gradient(180deg, #eef7ff 0%, #f7fbff 100%);
+      border-color: #c9def3;
+    }
+
+    .meter-virtue {
+      background: linear-gradient(180deg, #eef8ee 0%, #f7fcf6 100%);
+      border-color: #cfe8d2;
+    }
+
+    .meter-k {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.4;
+    }
+
+    .meter-v {
+      margin-top: 6px;
+      font-size: 1.28rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .meter-unit {
+      margin-left: 2px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .meter-hint {
+      margin: 6px 0 0;
+      font-size: 0.75rem;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
     .btn {
       width: 100%;
       min-height: 56px;
@@ -388,6 +451,26 @@
     </div>
 
     <div class="card">
+      <div class="meter-grid">
+        <div class="meter meter-en">
+          <div class="meter-k">🌱 ご縁メーター</div>
+          <div class="meter-v"><span id="enCount">0</span><span class="meter-unit">ご縁</span></div>
+          <p class="meter-hint">チラシは、新しいご縁の種まき</p>
+        </div>
+        <div class="meter meter-health">
+          <div class="meter-k">🚶 健康メーター</div>
+          <div class="meter-v"><span id="healthCount">0</span><span class="meter-unit">るんるん</span></div>
+          <p class="meter-hint">配った分だけ、歩いて健康に</p>
+        </div>
+        <div class="meter meter-virtue">
+          <div class="meter-k">🌿 徳積みメーター</div>
+          <div class="meter-v"><span id="virtueCount">0</span><span class="meter-unit">徳</span></div>
+          <p class="meter-hint">地域を大切にする一歩</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
       <button type="button" class="btn btn-loc" id="btnLoc">現在地を確認</button>
       <button type="button" class="btn btn-track" id="btnTrack">現在地追尾を開始</button>
       <button type="button" class="btn btn-done" id="btnDone">配布済みにする（緑）</button>
@@ -462,7 +545,8 @@
       var data = {
         distributed: [],
         forbidden: [],
-        phoneCalls: []
+        phoneCalls: [],
+        goodDeeds: []
       };
 
       var memo = document.getElementById("memo");
@@ -475,6 +559,9 @@
       var locStatus = document.getElementById("locStatus");
       var todayCountEl = document.getElementById("todayCount");
       var monthCountEl = document.getElementById("monthCount");
+      var enCountEl = document.getElementById("enCount");
+      var healthCountEl = document.getElementById("healthCount");
+      var virtueCountEl = document.getElementById("virtueCount");
       var overlay = document.getElementById("overlay");
       var logList = document.getElementById("logList");
       var toast = document.getElementById("toast");
@@ -504,6 +591,12 @@
         return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
       }
 
+      function localDateKey(timestamp) {
+        var d = new Date(timestamp);
+        if (isNaN(d.getTime())) return "";
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      }
+
       function monthKey(isoString) {
         var d = new Date(isoString);
         return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
@@ -528,6 +621,7 @@
           data.distributed = Array.isArray(loaded.distributed) ? loaded.distributed : [];
           data.forbidden = Array.isArray(loaded.forbidden) ? loaded.forbidden : [];
           data.phoneCalls = Array.isArray(loaded.phoneCalls) ? loaded.phoneCalls : [];
+          data.goodDeeds = Array.isArray(loaded.goodDeeds) ? loaded.goodDeeds : [];
         }
 
         if (!data.distributed.length) {
@@ -776,6 +870,15 @@
         return [Number(parts[0]), Number(parts[1])];
       }
 
+      function countTodayItems(list) {
+        var today = todayKey();
+        var n = 0;
+        (list || []).forEach(function (item) {
+          if (localDateKey(item.timestamp) === today) n += 1;
+        });
+        return n;
+      }
+
       function updateCounters() {
         var today = todayKey();
         var now = new Date();
@@ -783,12 +886,16 @@
         var todayCount = 0;
         var monthCount = 0;
         data.distributed.forEach(function (d) {
-          var dateKey = String(d.timestamp || "").slice(0, 10);
-          if (dateKey === today) todayCount += 1;
+          if (localDateKey(d.timestamp) === today) todayCount += 1;
           if (monthKey(d.timestamp) === currentMonth) monthCount += 1;
         });
         todayCountEl.textContent = String(todayCount);
         monthCountEl.textContent = String(monthCount);
+
+        var todayDeeds = countTodayItems(data.goodDeeds);
+        enCountEl.textContent = String(todayCount);
+        healthCountEl.textContent = String(todayCount);
+        virtueCountEl.textContent = String(todayCount + todayDeeds);
       }
 
       function setUserPin(lat, lng, moveCenter) {
@@ -921,7 +1028,7 @@
           .concat(data.forbidden.map(function (x) { return { type: "禁止/注意", chip: "red", item: x }; }))
           .concat(data.phoneCalls.map(function (x) { return { type: "電話反応", chip: "gold", item: x }; }))
           .filter(function (x) {
-            return String(x.item.timestamp || "").slice(0, 10) === today;
+            return localDateKey(x.item.timestamp) === today;
           })
           .sort(function (a, b) {
             return new Date(b.item.timestamp) - new Date(a.item.timestamp);
@@ -1040,7 +1147,8 @@
           memo: memo.value || "",
           distributed: data.distributed,
           forbidden: data.forbidden,
-          phoneCalls: data.phoneCalls
+          phoneCalls: data.phoneCalls,
+          goodDeeds: data.goodDeeds
         };
       }
 
@@ -1083,10 +1191,18 @@
         });
       }
 
+      function sanitizeGoodDeeds(list) {
+        if (!Array.isArray(list)) return [];
+        return list.filter(function (item) {
+          return item && typeof item === "object";
+        });
+      }
+
       function applyBackup(parsed) {
         data.distributed = sanitizeMarkerList(parsed.distributed);
         data.forbidden = sanitizeMarkerList(parsed.forbidden);
         data.phoneCalls = sanitizeMarkerList(parsed.phoneCalls);
+        data.goodDeeds = sanitizeGoodDeeds(parsed.goodDeeds);
         memo.value = typeof parsed.memo === "string" ? parsed.memo : "";
         saveMemo();
         saveState();
@@ -1119,6 +1235,7 @@
             distributed: data.distributed,
             forbidden: data.forbidden,
             phoneCalls: data.phoneCalls,
+            goodDeeds: data.goodDeeds,
             memo: memo.value
           };
           try {
@@ -1128,6 +1245,7 @@
             data.distributed = snapshot.distributed;
             data.forbidden = snapshot.forbidden;
             data.phoneCalls = snapshot.phoneCalls;
+            data.goodDeeds = snapshot.goodDeeds;
             memo.value = snapshot.memo;
             saveMemo();
             saveState();
