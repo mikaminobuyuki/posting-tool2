@@ -282,6 +282,20 @@
     .btn-analysis { background: #0f766e; }
     .btn-backup { background: #4a7c59; }
     .btn-restore { background: #3d6b8a; }
+    .btn-deed {
+      background: #5c8a3a;
+      min-height: 64px;
+      line-height: 1.25;
+      padding: 10px 12px;
+    }
+
+    .btn-deed .btn-sub {
+      display: block;
+      margin-top: 2px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      opacity: 0.92;
+    }
 
     .status {
       color: var(--muted);
@@ -490,9 +504,17 @@
         <div class="meter meter-virtue">
           <div class="meter-k">🌿 徳積みメーター</div>
           <div class="meter-v"><span id="virtueCount">0</span><span class="meter-unit">徳</span></div>
-          <p class="meter-hint">地域を大切にする一歩</p>
+          <p class="meter-hint" id="virtueHint">配布 + ゴミ拾い</p>
         </div>
       </div>
+    </div>
+
+    <div class="card">
+      <button type="button" class="btn btn-deed" id="btnDeed">
+        🧹 ゴミを拾った！
+        <span class="btn-sub">＋1徳</span>
+      </button>
+      <p class="status" id="deedStatus">今日のゴミ拾い: 0回</p>
     </div>
 
     <div class="card">
@@ -509,7 +531,7 @@
       <button type="button" class="btn btn-backup" id="btnBackup">データをバックアップ</button>
       <button type="button" class="btn btn-restore" id="btnRestore">データを復元</button>
       <input id="restoreInput" type="file" accept="application/json,.json" hidden />
-      <p class="hint">配布済み・電話反応・配布禁止・営業メモを、JSONファイルで保存・復元できます。</p>
+      <p class="hint">配布済み・電話反応・配布禁止・営業メモ・ゴミ拾い記録を、JSONファイルで保存・復元できます。</p>
     </div>
 
     <div class="card">
@@ -587,6 +609,8 @@
       var enCountEl = document.getElementById("enCount");
       var healthCountEl = document.getElementById("healthCount");
       var virtueCountEl = document.getElementById("virtueCount");
+      var virtueHintEl = document.getElementById("virtueHint");
+      var deedStatusEl = document.getElementById("deedStatus");
       var cheerTodayMsgEl = document.getElementById("cheerTodayMsg");
       var overlay = document.getElementById("overlay");
       var logList = document.getElementById("logList");
@@ -935,6 +959,8 @@
         enCountEl.textContent = String(todayCount);
         healthCountEl.textContent = String(todayCount);
         virtueCountEl.textContent = String(todayCount + todayDeeds);
+        virtueHintEl.textContent = "配布 " + todayCount + " + ゴミ拾い " + todayDeeds;
+        deedStatusEl.textContent = "今日のゴミ拾い: " + todayDeeds + "回";
         updateCheerMessage(todayCount);
       }
 
@@ -1032,6 +1058,17 @@
         redrawMarkers();
         clearMediaInputs();
         showToast("電話問い合わせ地点を保存しました");
+      }
+
+      function addGoodDeed() {
+        data.goodDeeds.push({
+          id: "g" + Date.now() + Math.random().toString(36).slice(2, 7),
+          timestamp: new Date().toISOString(),
+          type: "trash"
+        });
+        saveState();
+        updateCounters();
+        showToast("徳を1つ積みました。街も心もピカピカです✨");
       }
 
       function promptForbiddenFields() {
@@ -1234,7 +1271,7 @@
       function sanitizeGoodDeeds(list) {
         if (!Array.isArray(list)) return [];
         return list.filter(function (item) {
-          return item && typeof item === "object";
+          return item && typeof item === "object" && typeof item.timestamp === "string" && item.timestamp;
         });
       }
 
@@ -1336,6 +1373,8 @@
             });
           }
         });
+
+        document.getElementById("btnDeed").addEventListener("click", addGoodDeed);
 
         document.getElementById("btnLog").addEventListener("click", openLogSheet);
         document.getElementById("sheetClose").addEventListener("click", closeLogSheet);
