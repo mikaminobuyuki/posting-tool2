@@ -69,6 +69,25 @@
       display: block;
     }
 
+    .distribute-badge {
+      position: absolute;
+      top: calc(10px + env(safe-area-inset-top));
+      right: 10px;
+      z-index: 900;
+      background: rgba(45, 159, 94, 0.92);
+      color: #fff;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      display: none;
+      box-shadow: 0 2px 8px rgba(29, 55, 41, 0.2);
+    }
+
+    .distribute-badge.on {
+      display: block;
+    }
+
     .leaflet-div-icon {
       background: transparent;
       border: none;
@@ -297,6 +316,20 @@
       opacity: 0.92;
     }
 
+    .btn-distribute-start { background: #2563eb; }
+    .btn-distribute-start.on { background: #1d4ed8; }
+    .btn-distribute-cancel {
+      background: #64748b;
+      margin-bottom: 0;
+    }
+    .btn-distribute-complete {
+      background: #2d9f5e;
+      display: none;
+    }
+    .btn-distribute-complete.show {
+      display: block;
+    }
+
     .status {
       color: var(--muted);
       font-size: 0.92rem;
@@ -458,6 +491,7 @@
   <div class="map-shell">
     <div id="map" aria-label="営業地図"></div>
     <div class="live-badge" id="liveBadge">現在地追尾中</div>
+    <div class="distribute-badge" id="distributeBadge">配布中</div>
   </div>
 
   <div class="wrap">
@@ -518,6 +552,13 @@
     </div>
 
     <div class="card">
+      <button type="button" class="btn btn-distribute-start" id="btnDistributeStart">配布スタート</button>
+      <button type="button" class="btn btn-distribute-complete" id="btnDistributeComplete">この区域を配布済みにする</button>
+      <button type="button" class="btn btn-distribute-cancel" id="btnDistributeCancel" disabled>配布を中止</button>
+      <p class="status" id="distributeStatus">配布前です。スタート1回 → ポケットへ → 一周後に確認1回</p>
+    </div>
+
+    <div class="card">
       <button type="button" class="btn btn-loc" id="btnLoc">現在地を確認</button>
       <button type="button" class="btn btn-track" id="btnTrack">現在地追尾を開始</button>
       <button type="button" class="btn btn-done" id="btnDone">配布済みにする（緑）</button>
@@ -531,7 +572,7 @@
       <button type="button" class="btn btn-backup" id="btnBackup">データをバックアップ</button>
       <button type="button" class="btn btn-restore" id="btnRestore">データを復元</button>
       <input id="restoreInput" type="file" accept="application/json,.json" hidden />
-      <p class="hint">配布済み・電話反応・配布禁止・営業メモ・ゴミ拾い記録を、JSONファイルで保存・復元できます。</p>
+      <p class="hint">配布済み・電話反応・配布禁止・営業メモ・ゴミ拾い記録・配布済み一区画を、JSONファイルで保存・復元できます。</p>
     </div>
 
     <div class="card">
@@ -578,6 +619,11 @@
       var KEY_OLD_LOG = "posting_distributed_log";
       var INIT_LAT = 34.6125;
       var INIT_LNG = 135.4922;
+      var ROUTE_MIN_METERS = 8;
+      var LEAVE_START_METERS = 50;
+      var MIN_PATH_DISTANCE_METERS = 100;
+      var RETURN_START_METERS = 45;
+      var NEAR_BLOCK_METERS = 35;
 
       var map;
       var userMarker;
@@ -586,14 +632,26 @@
       var longPressTimer = null;
       var lastPosition = null;
       var toastTimer;
+      var distributeActive = false;
+      var distributeLoopReady = false;
+      var distributeStartPoint = null;
+      var distributeStartedAt = "";
+      var distributeHasLeftStart = false;
+      var distributeTotalDistance = 0;
+      var distributeRoutePoints = [];
+      var distributePolyline = null;
+      var warnedBlockIds = {};
 
       var markerLayer = L.layerGroup();
       var analysisLayer = L.layerGroup();
+      var routeLayer = L.layerGroup();
+      var completedBlocksLayer = L.layerGroup();
       var data = {
         distributed: [],
         forbidden: [],
         phoneCalls: [],
-        goodDeeds: []
+        goodDeeds: [],
+        completedBlocks: []
       };
 
       var memo = document.getElementById("memo");
@@ -602,7 +660,12 @@
       var photoInput = document.getElementById("photoInput");
       var audioStatus = document.getElementById("audioStatus");
       var liveBadge = document.getElementById("liveBadge");
+      var distributeBadge = document.getElementById("distributeBadge");
       var btnTrack = document.getElementById("btnTrack");
+      var btnDistributeStart = document.getElementById("btnDistributeStart");
+      var btnDistributeCancel = document.getElementById("btnDistributeCancel");
+      var btnDistributeComplete = document.getElementById("btnDistributeComplete");
+      var distributeStatusEl = document.getElementById("distributeStatus");
       var locStatus = document.getElementById("locStatus");
       var todayCountEl = document.getElementById("todayCount");
       var monthCountEl = document.getElementById("monthCount");
@@ -672,6 +735,7 @@
           data.forbidden = Array.isArray(loaded.forbidden) ? loaded.forbidden : [];
           data.phoneCalls = Array.isArray(loaded.phoneCalls) ? loaded.phoneCalls : [];
           data.goodDeeds = Array.isArray(loaded.goodDeeds) ? loaded.goodDeeds : [];
+          data.completedBlocks = sanitizeCompletedBlocks(loaded.completedBlocks);
         }
 
         if (!data.distributed.length) {
@@ -1009,6 +1073,374 @@
         locStatus.textContent = "現在地: " + lat.toFixed(6) + ", " + lng.toFixed(6);
       }
 
+      function haversineMeters(lat1, lng1, lat2, lng2) {
+        var R = 6371000;
+        var toRad = Math.PI / 180;
+        var dLat = (lat2 - lat1) * toRad;
+        var dLng = (lng2 - lng1) * toRad;
+        var a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function sanitizeCompletedBlocks(list) {
+        if (!Array.isArray(list)) return [];
+        return list.filter(function (block) {
+          return (
+            block &&
+            typeof block === "object" &&
+            typeof block.id === "string" &&
+            block.start &&
+            typeof block.start.lat === "number" &&
+            typeof block.start.lng === "number" &&
+            Array.isArray(block.path) &&
+            block.path.length >= 2
+          );
+        }).map(function (block) {
+          return {
+            id: block.id,
+            startedAt: typeof block.startedAt === "string" ? block.startedAt : "",
+            completedAt: typeof block.completedAt === "string" ? block.completedAt : "",
+            start: { lat: block.start.lat, lng: block.start.lng },
+            path: block.path
+              .filter(function (p) {
+                return Array.isArray(p) && p.length >= 2 && typeof p[0] === "number" && typeof p[1] === "number";
+              })
+              .map(function (p) {
+                return [p[0], p[1]];
+              }),
+            distanceM: typeof block.distanceM === "number" ? block.distanceM : 0
+          };
+        });
+      }
+
+      function pathDistanceMeters(path) {
+        var total = 0;
+        for (var i = 1; i < path.length; i++) {
+          total += haversineMeters(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
+        }
+        return total;
+      }
+
+      function minDistanceToPath(lat, lng, path) {
+        var min = Infinity;
+        if (!path || !path.length) return min;
+        for (var i = 0; i < path.length; i++) {
+          var d = haversineMeters(lat, lng, path[i][0], path[i][1]);
+          if (d < min) min = d;
+        }
+        return min;
+      }
+
+      function findNearbyCompletedBlock(lat, lng, excludeActive) {
+        var found = null;
+        var best = Infinity;
+        (data.completedBlocks || []).forEach(function (block) {
+          var d = minDistanceToPath(lat, lng, block.path);
+          if (d <= NEAR_BLOCK_METERS && d < best) {
+            best = d;
+            found = block;
+          }
+        });
+        return found;
+      }
+
+      function redrawCompletedBlocks() {
+        completedBlocksLayer.clearLayers();
+        (data.completedBlocks || []).forEach(function (block) {
+          if (!block.path || block.path.length < 2) return;
+          var line = L.polyline(block.path, {
+            color: "#2d9f5e",
+            weight: 5,
+            opacity: 0.8,
+            lineJoin: "round",
+            lineCap: "round"
+          });
+          var when = block.completedAt
+            ? new Date(block.completedAt).toLocaleString("ja-JP")
+            : "";
+          line.bindPopup(
+            "配布済みの一区画" +
+              (when ? "<br>" + escapeHtml(when) : "") +
+              (block.distanceM ? "<br>約 " + Math.round(block.distanceM) + " m" : "")
+          );
+          completedBlocksLayer.addLayer(line);
+
+          // 閉じた形なら薄い面を試みる（失敗しても線だけ残す）
+          try {
+            var first = block.path[0];
+            var last = block.path[block.path.length - 1];
+            var closed =
+              haversineMeters(first[0], first[1], last[0], last[1]) <= RETURN_START_METERS;
+            if (closed && block.path.length >= 4) {
+              var ring = block.path.slice();
+              if (haversineMeters(ring[0][0], ring[0][1], ring[ring.length - 1][0], ring[ring.length - 1][1]) > 1) {
+                ring.push([ring[0][0], ring[0][1]]);
+              }
+              var poly = L.polygon(ring, {
+                color: "#2d9f5e",
+                weight: 0,
+                fillColor: "#2d9f5e",
+                fillOpacity: 0.14
+              });
+              completedBlocksLayer.addLayer(poly);
+            }
+          } catch (e) {}
+        });
+      }
+
+      function updateDistributeUi() {
+        if (distributeLoopReady) {
+          distributeBadge.classList.add("on");
+          distributeBadge.textContent = "一周したかも";
+          btnDistributeStart.classList.add("on");
+          btnDistributeStart.textContent = "一周判定済み";
+          btnDistributeStart.disabled = true;
+          btnDistributeCancel.disabled = false;
+          btnDistributeComplete.classList.add("show");
+          distributeStatusEl.textContent =
+            "おかえり！一区画まわったね♪ 「この区域を配布済みにする」を押してください";
+          return;
+        }
+        if (distributeActive) {
+          distributeBadge.classList.add("on");
+          distributeBadge.textContent = "配布中";
+          btnDistributeStart.classList.add("on");
+          btnDistributeStart.textContent = "配布記録中…";
+          btnDistributeStart.disabled = true;
+          btnDistributeCancel.disabled = false;
+          btnDistributeComplete.classList.remove("show");
+          var n = distributeRoutePoints.length;
+          distributeStatusEl.textContent =
+            "配布中（経路 " + n + " 点・約 " + Math.round(distributeTotalDistance) + " m）";
+          return;
+        }
+        distributeBadge.classList.remove("on");
+        distributeBadge.textContent = "配布中";
+        btnDistributeStart.classList.remove("on");
+        btnDistributeStart.textContent = "配布スタート";
+        btnDistributeStart.disabled = false;
+        btnDistributeCancel.disabled = true;
+        btnDistributeComplete.classList.remove("show");
+        distributeStatusEl.textContent =
+          "配布前です。スタート1回 → ポケットへ → 一周後に確認1回";
+      }
+
+      function updateRoutePolyline() {
+        if (distributePolyline) {
+          routeLayer.removeLayer(distributePolyline);
+          distributePolyline = null;
+        }
+        if (distributeRoutePoints.length < 2) return;
+        distributePolyline = L.polyline(distributeRoutePoints, {
+          color: "#3b82f6",
+          weight: 5,
+          opacity: 0.85,
+          lineJoin: "round",
+          lineCap: "round"
+        });
+        routeLayer.addLayer(distributePolyline);
+      }
+
+      function clearDistributeRoute() {
+        distributeRoutePoints = [];
+        distributeTotalDistance = 0;
+        if (distributePolyline) {
+          routeLayer.removeLayer(distributePolyline);
+          distributePolyline = null;
+        }
+      }
+
+      function resetDistributeSessionFlags() {
+        distributeActive = false;
+        distributeLoopReady = false;
+        distributeStartPoint = null;
+        distributeStartedAt = "";
+        distributeHasLeftStart = false;
+        warnedBlockIds = {};
+        clearDistributeRoute();
+      }
+
+      function checkLoopReturn(lat, lng) {
+        if (!distributeActive || distributeLoopReady || !distributeStartPoint) return;
+        var distFromStart = haversineMeters(
+          distributeStartPoint.lat,
+          distributeStartPoint.lng,
+          lat,
+          lng
+        );
+        if (!distributeHasLeftStart && distFromStart >= LEAVE_START_METERS) {
+          distributeHasLeftStart = true;
+        }
+        if (
+          distributeHasLeftStart &&
+          distributeTotalDistance >= MIN_PATH_DISTANCE_METERS &&
+          distFromStart <= RETURN_START_METERS
+        ) {
+          distributeLoopReady = true;
+          updateDistributeUi();
+          showToast("おかえり！一区画まわったね♪", 4000);
+        }
+      }
+
+      function checkProximityDuringDistribute(lat, lng) {
+        if (!distributeActive) return;
+        var nearby = findNearbyCompletedBlock(lat, lng);
+        if (!nearby) return;
+        if (warnedBlockIds[nearby.id]) return;
+        warnedBlockIds[nearby.id] = true;
+        showToast("📮 ここは以前配布済みです", 3500);
+      }
+
+      function appendRoutePoint(lat, lng) {
+        if (!distributeActive) return;
+        var points = distributeRoutePoints;
+        if (points.length > 0) {
+          var last = points[points.length - 1];
+          var step = haversineMeters(last[0], last[1], lat, lng);
+          if (step < ROUTE_MIN_METERS) {
+            checkLoopReturn(lat, lng);
+            checkProximityDuringDistribute(lat, lng);
+            return;
+          }
+          distributeTotalDistance += step;
+        }
+        points.push([lat, lng]);
+        updateRoutePolyline();
+        updateDistributeUi();
+        checkLoopReturn(lat, lng);
+        checkProximityDuringDistribute(lat, lng);
+      }
+
+      function onPositionUpdate(lat, lng) {
+        var moveCenter = !distributeActive;
+        setUserPin(lat, lng, moveCenter);
+        updateLocationStatus(lat, lng);
+        appendRoutePoint(lat, lng);
+      }
+
+      function startLocationWatch() {
+        if (!navigator.geolocation) {
+          showToast("位置追尾に対応していません");
+          return false;
+        }
+        if (watchId !== null) return true;
+        watchId = navigator.geolocation.watchPosition(
+          function (pos) {
+            onPositionUpdate(pos.coords.latitude, pos.coords.longitude);
+          },
+          function () {
+            showToast("追尾に失敗しました");
+          },
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+        );
+        btnTrack.classList.add("on");
+        btnTrack.textContent = "現在地追尾を停止";
+        liveBadge.classList.add("on");
+        return true;
+      }
+
+      function stopLocationWatch() {
+        if (watchId === null) return;
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        btnTrack.classList.remove("on");
+        btnTrack.textContent = "現在地追尾を開始";
+        liveBadge.classList.remove("on");
+      }
+
+      function beginDistributeWithPosition(lat, lng) {
+        var nearby = findNearbyCompletedBlock(lat, lng);
+        if (nearby) {
+          var when = nearby.completedAt
+            ? new Date(nearby.completedAt).toLocaleDateString("ja-JP")
+            : "以前";
+          if (
+            !window.confirm(
+              "⚠️ この付近は以前配布済みです（" + when + "）。\nそれでも開始しますか？"
+            )
+          ) {
+            return;
+          }
+        }
+
+        resetDistributeSessionFlags();
+        distributeActive = true;
+        distributeStartedAt = new Date().toISOString();
+        distributeStartPoint = { lat: lat, lng: lng };
+        distributeRoutePoints.push([lat, lng]);
+        setUserPin(lat, lng, true);
+        updateLocationStatus(lat, lng);
+        updateRoutePolyline();
+        updateDistributeUi();
+
+        if (!startLocationWatch()) {
+          resetDistributeSessionFlags();
+          updateDistributeUi();
+          return;
+        }
+        showToast("配布スタート！歩いた道を記録します");
+      }
+
+      function startDistributeSession() {
+        if (distributeActive || distributeLoopReady) return;
+        if (lastPosition) {
+          beginDistributeWithPosition(lastPosition.lat, lastPosition.lng);
+          return;
+        }
+        getCurrentPosition(function (lat, lng) {
+          beginDistributeWithPosition(lat, lng);
+        });
+      }
+
+      function cancelDistributeSession() {
+        if (!distributeActive && !distributeLoopReady && distributeRoutePoints.length === 0) {
+          return;
+        }
+        resetDistributeSessionFlags();
+        updateDistributeUi();
+        showToast("今回の経路を破棄しました（過去の一区画は残っています）");
+      }
+
+      function completeDistributeBlock() {
+        if (!distributeLoopReady) return;
+        if (distributeRoutePoints.length < 2) {
+          showToast("経路が短すぎて保存できません", 3500);
+          return;
+        }
+        if (
+          !window.confirm(
+            "この区域を配布済みとして保存しますか？\n次回、同じ付近で警告します。"
+          )
+        ) {
+          return;
+        }
+
+        var block = {
+          id: "b" + Date.now() + Math.random().toString(36).slice(2, 7),
+          startedAt: distributeStartedAt || new Date().toISOString(),
+          completedAt: new Date().toISOString(),
+          start: {
+            lat: distributeStartPoint ? distributeStartPoint.lat : distributeRoutePoints[0][0],
+            lng: distributeStartPoint ? distributeStartPoint.lng : distributeRoutePoints[0][1]
+          },
+          path: distributeRoutePoints.map(function (p) {
+            return [p[0], p[1]];
+          }),
+          distanceM: Math.round(
+            distributeTotalDistance || pathDistanceMeters(distributeRoutePoints)
+          )
+        };
+        data.completedBlocks.push(block);
+        saveState();
+        redrawCompletedBlocks();
+        resetDistributeSessionFlags();
+        updateDistributeUi();
+        showToast("一区画を配布済みとして保存しました", 3500);
+      }
+
       function getCurrentPosition(callback) {
         if (!navigator.geolocation) {
           showToast("この端末では位置情報が使えません");
@@ -1262,7 +1694,8 @@
           distributed: data.distributed,
           forbidden: data.forbidden,
           phoneCalls: data.phoneCalls,
-          goodDeeds: data.goodDeeds
+          goodDeeds: data.goodDeeds,
+          completedBlocks: data.completedBlocks
         };
       }
 
@@ -1327,11 +1760,13 @@
         data.forbidden = sanitizeMarkerList(parsed.forbidden);
         data.phoneCalls = sanitizeMarkerList(parsed.phoneCalls);
         data.goodDeeds = sanitizeGoodDeeds(parsed.goodDeeds);
+        data.completedBlocks = sanitizeCompletedBlocks(parsed.completedBlocks);
         var restoredMemo = typeof parsed.memo === "string" ? parsed.memo : "";
         memo.value = restoredMemo;
         saveMemo();
         saveState();
         redrawMarkers();
+        redrawCompletedBlocks();
         updateCounters();
         renderAnalysis();
       }
@@ -1361,6 +1796,7 @@
             forbidden: data.forbidden,
             phoneCalls: data.phoneCalls,
             goodDeeds: data.goodDeeds,
+            completedBlocks: data.completedBlocks,
             memo: memo.value
           };
           try {
@@ -1371,10 +1807,12 @@
             data.forbidden = snapshot.forbidden;
             data.phoneCalls = snapshot.phoneCalls;
             data.goodDeeds = snapshot.goodDeeds;
+            data.completedBlocks = snapshot.completedBlocks;
             memo.value = snapshot.memo;
             saveMemo();
             saveState();
             redrawMarkers();
+            redrawCompletedBlocks();
             updateCounters();
             renderAnalysis();
             showToast("復元に失敗したため、元のデータに戻しました", 4500);
@@ -1392,6 +1830,8 @@
         map.setView([INIT_LAT, INIT_LNG], 14);
         markerLayer.addTo(map);
         analysisLayer.addTo(map);
+        completedBlocksLayer.addTo(map);
+        routeLayer.addTo(map);
         setTimeout(function () { map.invalidateSize(); }, 100);
       }
 
@@ -1438,34 +1878,16 @@
           showToast(isAnalysisVisible ? "営業分析を表示" : "営業分析を非表示");
         });
 
+        btnDistributeStart.addEventListener("click", startDistributeSession);
+        btnDistributeCancel.addEventListener("click", cancelDistributeSession);
+        btnDistributeComplete.addEventListener("click", completeDistributeBlock);
+
         btnTrack.addEventListener("click", function () {
-          if (!navigator.geolocation) {
-            showToast("位置追尾に対応していません");
-            return;
-          }
           if (watchId !== null) {
-            navigator.geolocation.clearWatch(watchId);
-            watchId = null;
-            btnTrack.classList.remove("on");
-            btnTrack.textContent = "現在地追尾を開始";
-            liveBadge.classList.remove("on");
+            stopLocationWatch();
             return;
           }
-          watchId = navigator.geolocation.watchPosition(
-            function (pos) {
-              var lat = pos.coords.latitude;
-              var lng = pos.coords.longitude;
-              setUserPin(lat, lng, true);
-              updateLocationStatus(lat, lng);
-            },
-            function () {
-              showToast("追尾に失敗しました");
-            },
-            { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
-          );
-          btnTrack.classList.add("on");
-          btnTrack.textContent = "現在地追尾を停止";
-          liveBadge.classList.add("on");
+          startLocationWatch();
         });
 
         document.getElementById("btnRecStart").addEventListener("click", startAudioRecord);
@@ -1495,6 +1917,8 @@
       loadMemo();
       initMap();
       redrawMarkers();
+      redrawCompletedBlocks();
+      updateDistributeUi();
       updateCounters();
       setupLongPress();
       bindEvents();
